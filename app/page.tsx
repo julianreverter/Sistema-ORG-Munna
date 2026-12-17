@@ -1,5 +1,6 @@
 "use client";
 
+import { salesByBranch } from "@/lib/branch-sales";
 import { IssuedChecks } from "@/components/issued-checks";
 import { Orders } from "@/components/orders";
 import { ClientOrdering } from "@/components/client-ordering";
@@ -2512,15 +2513,20 @@ type FinancialExpense = { id: number; expenseDate: string; area: string; categor
 type ExpenseAnalysisRow = { id: string; date: string; center: string; category: string; kind: "material" | "service" | "expense"; concept: string; supplier: string; invoice: string; amount: number };
 type LocalSale = { id: number; saleDate: string; area: string; concept: string; amount: number; notes: string | null };
 type FinancialPurchase = { id: number; invoiceDate: string; costCenter: string; grossTotal: number; allocations?: PurchaseAllocation[] };
-type FinancialDispatch = { id: number; createdAt: string; total: number };
+type FinancialDispatch = { id: number; clientId: number; clientName: string; createdAt: string; total: number };
 
 function ProfitAndLoss() {
-  const today = new Date().toISOString().slice(0, 10);
-  const [year, setYear] = useState(Number(today.slice(0, 4))), [area, setArea] = useState("Fábrica");
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
+  const [year, setYear] = useState(Number(today.slice(0, 4)));
+  const [panel, setPanel] = useState<"factory" | "retail" | "owned">("factory");
+  const [from, setFrom] = useState(today.slice(0, 7) + "-01");
+  const [through, setThrough] = useState(today);
+  const [loaded, setLoaded] = useState(false);
+  const area = panel === "factory" ? "Fábrica" : "Av. de Mayo";
   const [expenses, setExpenses] = useState<FinancialExpense[]>([]), [sales, setSales] = useState<LocalSale[]>([]), [purchaseRows, setPurchaseRows] = useState<FinancialPurchase[]>([]), [dispatchRows, setDispatchRows] = useState<FinancialDispatch[]>([]), [adjustments, setAdjustments] = useState<CustomerAdjustment[]>([]);
   const [saleOpen, setSaleOpen] = useState(false), [saving, setSaving] = useState(false), [error, setError] = useState("");
   const [sale, setSale] = useState({ saleDate: today, area: "Av. de Mayo", concept: "Venta diaria", amount: "", notes: "" });
-  const load = async () => { const response = await fetch("/api/operations"); const data = await response.json(); if (!response.ok) throw new Error(data.error ?? "No se pudo cargar el estado de resultados."); setExpenses(data.operatingExpenses ?? []); setSales(data.localSales ?? []); setPurchaseRows(data.purchases ?? []); setDispatchRows(data.financialDispatches ?? []); setAdjustments(data.customerAdjustments ?? []); };
+  const load = async () => { const response = await fetch("/api/operations"); const data = await response.json(); if (!response.ok) throw new Error(data.error ?? "No se pudo cargar el estado de resultados."); setExpenses(data.operatingExpenses ?? []); setSales(data.localSales ?? []); setPurchaseRows(data.purchases ?? []); setDispatchRows(data.financialDispatches ?? []); setAdjustments(data.customerAdjustments ?? []); setLoaded(true); };
   useEffect(() => { load().catch((loadError) => setError(loadError instanceof Error ? loadError.message : "No se pudo cargar.")); }, []);
   const months = Array.from({ length: 12 }, (_, month) => ({
     key: `${year}-${String(month + 1).padStart(2, "0")}`,
@@ -2552,6 +2558,18 @@ function ProfitAndLoss() {
   const currentChange = change(latestWithData.revenue, previous?.revenue);
   const areaExpenses = expenses.filter((row) => row.area === area && row.expenseDate.slice(0, 4) === String(year));
   const saveSale = async () => { const amount = Number(sale.amount.replace(/\D/g, "")); if (!amount) return; setSaving(true); setError(""); try { const response = await fetch("/api/operations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "register-local-sale", sale: { ...sale, amount } }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error ?? "No se pudo guardar."); await load(); setSaleOpen(false); } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "No se pudo guardar."); } finally { setSaving(false); } };
+  const factoryByClient = new Map<string, { key: string; name: string; amount: number }>();
+  const addFactorySale = (clientId: number, name: string, amount: number) => {
+    const key = String(clientId || name || "sin-cliente");
+    const row = factoryByClient.get(key) ?? { key, name: name || "Cliente sin identificar", amount: 0 };
+    row.amount += amount;
+    if (name) row.name = name;
+    factoryByClient.set(key, row);
+  };
+  if (panel === "factory") {
+    for (const row of dispatchRows) if (row.createdAt.startsWith(String(year))) addFactorySale(row.clientId, row.clientName, Number(row.total));
+    for (const row of adjustments) if (row.movementDate.startsWith(String(year)) && (row.signedAmount > 0 || row.concept.startsWith("NC-D-"))) addFactorySale(row.clientId, row.clientName, Number(row.signedAmount));
+  }
   const rows: Array<{ label: string; values: Array<number | null>; tone?: string; bold?: boolean; percent?: boolean; muted?: boolean; indent?: boolean }> = [
     { label: "VENTAS TOTALES", values: monthly.map((row) => row.revenue), tone: "bg-[#3b2931] text-white", bold: true },
     { label: "% VAR. MES ANTERIOR", values: monthly.map((row, index) => index ? change(row.revenue, monthly[index - 1].revenue) : null), percent: true, tone: "bg-[#f7f0f3] text-[#983f62]" },
@@ -2567,10 +2585,49 @@ function ProfitAndLoss() {
     { label: "MARGEN", values: monthly.map((row) => row.revenue ? row.result / row.revenue * 100 : null), percent: true, tone: "bg-[#3b2931] text-white", bold: true },
     { label: "INVERSIONES", values: monthly.map((row) => row.investments), tone: "bg-amber-50", bold: true },
   ];
-  return <section className="space-y-5"><div className="flex flex-col gap-4 rounded-3xl border bg-white p-6 shadow-sm xl:flex-row xl:items-end xl:justify-between"><div><Badge className="bg-[#f4d5e1] text-[#983f62]">Administración</Badge><h2 className="mt-3 text-3xl font-black">Estado de resultados</h2><p className="mt-1 text-muted-foreground">Comparativo mensual inspirado en tu RTO económico. Los gastos se cargan desde Costos.</p></div><div className="flex flex-wrap gap-2"><select value={area} onChange={(event) => setArea(event.target.value)} className="h-10 rounded-md border bg-white px-3 font-bold">{["Fábrica", "Av. de Mayo"].map((item) => <option key={item}>{item}</option>)}</select><select value={year} onChange={(event) => setYear(Number(event.target.value))} className="h-10 rounded-md border bg-white px-3 font-bold">{[year - 2, year - 1, year, year + 1].map((item) => <option key={item}>{item}</option>)}</select>{area !== "Fábrica" && <Button onClick={() => { setSale({ ...sale, area }); setSaleOpen(true); }} className="bg-[#3b2931] text-white"><Plus/> Cargar venta</Button>}</div></div>{error && <div className="rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
+  return <section className="space-y-5"><div className="flex flex-col gap-4 rounded-3xl border bg-white p-6 shadow-sm xl:flex-row xl:items-end xl:justify-between"><div><Badge className="bg-[#f4d5e1] text-[#983f62]">Administración</Badge><h2 className="mt-3 text-3xl font-black">{panel === "factory" ? "Resultado Fábrica" : panel === "retail" ? "Ventas por sucursal" : "Resultado Av. de Mayo"}</h2><p className="mt-1 text-muted-foreground">{panel === "factory" ? "Ventas de fábrica a todos los clientes, incluido el local propio. No suma ventas de mostrador." : panel === "retail" ? "Ventas al público. No incluye remitos de fábrica." : "Ventas al público y costos registrados para el local propio."}</p></div><div className="flex flex-wrap gap-2">{panel !== "retail" && <><select aria-label="Año" value={year} onChange={(event) => setYear(Number(event.target.value))} className="h-10 rounded-md border bg-white px-3 font-bold">{[year - 2, year - 1, year, year + 1].map((item) => <option key={item}>{item}</option>)}</select>{panel === "owned" && <Button onClick={() => { setSale({ ...sale, area }); setSaleOpen(true); }} className="bg-[#3b2931] text-white"><Plus/> Cargar venta</Button>}</>}</div></div>
+    <nav aria-label="Vistas de resultados" className="flex flex-wrap gap-2">
+      {([["factory", "Resultado Fábrica"], ["retail", "Ventas por sucursal"], ["owned", "Resultado Av. de Mayo"]] as const).map(([key, label]) =>
+        <Button key={key} type="button" variant={panel === key ? "default" : "outline"} aria-pressed={panel === key} onClick={() => { setPanel(key); setSaleOpen(false); }}>{label}</Button>)}
+    </nav>
+    {error && <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
+    {!loaded ? (!error && <p className="text-sm text-muted-foreground">Cargando resultados…</p>) : panel === "retail" ? (
+      <section className="space-y-4 rounded-3xl border bg-white p-5">
+        <div className="flex flex-wrap gap-4">
+          <label>Desde<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label>Hasta<Input type="date" value={through} onChange={(e) => setThrough(e.target.value)} /></label>
+        </div>
+        {!from || !through || from > through ? <p>Elegí un período válido.</p> : (
+          <div className="grid gap-4 lg:grid-cols-3">
+            {salesByBranch(sales, from, through).map((branch) => (
+              <div key={branch.area} className="rounded-xl border p-4">
+                <h3 className="font-black">{branch.area}</h3>
+                <p className="text-sm text-muted-foreground">{branch.kind}</p>
+                <p className="mt-2 text-xl font-black">{branch.total === null ? "Sin cierres cargados" : money(branch.total)}</p>
+                {branch.days.length > 0 && <>
+                  <p className="text-sm text-muted-foreground">{branch.days.length} jornadas cargadas · total de los días con datos</p>
+                  <details className="mt-3"><summary className="cursor-pointer">Ver ventas por día</summary>
+                    <ul className="mt-2 space-y-1">{branch.days.map((day) => <li key={day.date} className="flex justify-between gap-2"><time dateTime={day.date}>{day.date.split("-").reverse().join("/")}</time><span>{money(day.amount)}</span></li>)}</ul>
+                  </details>
+                </>}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    ) : <>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[["Ventas del año", yearRevenue, `${area} · ${year}`],["Costos del año", yearCosts, "Mercadería + gastos operativos"],[`Ventas ${latestWithData.label}`, latestWithData.revenue, currentChange === null ? "Sin mes anterior comparable" : `${currentChange >= 0 ? "+" : ""}${currentChange.toFixed(1)}% vs. ${previous?.label}`],["Resultado del año", yearResult, yearRevenue ? `Margen ${(yearResult / yearRevenue * 100).toFixed(1)}%` : "Sin ventas cargadas"]].map(([label,value,note], index) => <div key={String(label)} className={`rounded-3xl p-5 shadow-sm ${index === 3 ? (Number(value) >= 0 ? "bg-emerald-700 text-white" : "bg-rose-700 text-white") : "border bg-white"}`}><p className={`text-sm font-bold ${index === 3 ? "text-white/70" : "text-muted-foreground"}`}>{label}</p><p className="mt-2 text-3xl font-black">{money(Number(value))}</p><p className={`mt-2 text-xs ${index === 3 ? "text-white/70" : "text-muted-foreground"}`}>{note}</p></div>)}</div>
     <div className="overflow-hidden rounded-3xl border bg-white shadow-sm"><div className="flex flex-col gap-2 border-b p-5 sm:flex-row sm:items-end sm:justify-between"><div><h3 className="text-xl font-black">RTO económico · {area}</h3><p className="text-sm text-muted-foreground">Mes contra mes · importes en pesos · desplazá la tabla para ver todo el año.</p></div><Badge variant="outline">Enero — Diciembre {year}</Badge></div><div className="overflow-x-auto"><table className="w-full min-w-[1450px] border-collapse text-sm"><thead><tr className="bg-[#eadde3]"><th className="sticky left-0 z-20 min-w-64 border-b border-r bg-[#eadde3] px-4 py-3 text-left font-black">CONCEPTO</th>{months.map((month) => <th key={month.key} className="min-w-24 border-b px-3 py-3 text-right font-black">{month.label}</th>)}</tr></thead><tbody>{rows.map((row) => <tr key={row.label} className={row.tone ?? "hover:bg-slate-50"}><td className={`sticky left-0 z-10 border-b border-r px-4 py-2.5 ${row.tone ?? "bg-white"} ${row.bold ? "font-black" : "font-medium"} ${row.indent ? "pl-8" : ""}`}>{row.label}</td>{row.values.map((value, index) => <td key={months[index].key} className={`border-b px-3 py-2.5 text-right tabular-nums ${row.bold ? "font-black" : ""} ${row.muted ? "text-xs text-muted-foreground" : ""}`}>{value === null || Number.isNaN(value) ? "—" : row.percent ? `${Number(value).toFixed(1)}%` : money(Number(value))}</td>)}</tr>)}</tbody></table></div></div>
     <div className="overflow-hidden rounded-3xl border bg-white shadow-sm"><div className="border-b p-5"><h3 className="text-xl font-black">Detalle de gastos · {year}</h3><p className="text-sm text-muted-foreground">Comprobantes que alimentan automáticamente el comparativo.</p></div><div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Fecha</TableHead><TableHead>Categoría</TableHead><TableHead>Concepto</TableHead><TableHead className="text-right">Importe</TableHead></TableRow></TableHeader><TableBody>{areaExpenses.length === 0 && <TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">No hay gastos cargados para este año.</TableCell></TableRow>}{areaExpenses.map((row) => <TableRow key={row.id}><TableCell>{new Date(row.expenseDate).toLocaleDateString("es-AR")}</TableCell><TableCell><Badge variant="outline">{row.category}</Badge></TableCell><TableCell className="font-bold">{row.concept}</TableCell><TableCell className="text-right">{money(row.amount)}</TableCell></TableRow>)}</TableBody></Table></div></div>
+    {panel === "factory" && <div className="rounded-3xl border bg-white p-5">
+      <h3 className="font-black">Ventas de fábrica por cliente · {year}</h3>
+      <p className="text-sm text-muted-foreground">Remitos y ajustes que ya forman el total de fábrica.</p>
+      <Table><TableHeader><TableRow><TableHead>Cliente</TableHead><TableHead className="text-right">Ventas</TableHead></TableRow></TableHeader>
+        <TableBody>{[...factoryByClient.values()].sort((a, b) => b.amount - a.amount).map((row) => <TableRow key={row.key}><TableCell>{row.name}</TableCell><TableCell className="text-right">{money(row.amount)}</TableCell></TableRow>)}</TableBody>
+      </Table>
+      {factoryByClient.size === 0 && <p className="mt-2 text-sm text-muted-foreground">No hay ventas de fábrica registradas para este año.</p>}
+    </div>}
+    </>}
     <Dialog open={saleOpen} onOpenChange={setSaleOpen}><DialogContent><DialogHeader><DialogTitle>Cargar venta del local</DialogTitle><DialogDescription>Ingresá la facturación para incorporarla al resultado del local.</DialogDescription></DialogHeader><div className="grid gap-4"><label className="space-y-2 text-sm font-bold">Fecha<Input type="date" value={sale.saleDate} onChange={(e)=>setSale({...sale,saleDate:e.target.value})}/></label><label className="space-y-2 text-sm font-bold">Concepto<Input value={sale.concept} onChange={(e)=>setSale({...sale,concept:e.target.value})}/></label><label className="space-y-2 text-sm font-bold">Importe<Input value={sale.amount} onChange={(e)=>setSale({...sale,amount:e.target.value})} inputMode="numeric"/></label><label className="space-y-2 text-sm font-bold">Observaciones<Textarea value={sale.notes} onChange={(e)=>setSale({...sale,notes:e.target.value})}/></label></div><DialogFooter><Button variant="outline" onClick={()=>setSaleOpen(false)}>Cancelar</Button><Button disabled={saving} onClick={saveSale} className="bg-[#3b2931] text-white">Guardar venta</Button></DialogFooter></DialogContent></Dialog>
   </section>;
 }
