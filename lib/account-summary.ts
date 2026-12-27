@@ -2,6 +2,18 @@ export type AccountMovement = { key: string; date: string; detail: string; debit
 export const accountMoney = (value: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2 }).format(value);
 export const accountDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
 export const accountDate = (value: string) => accountDay(value).split("-").reverse().join("/");
+
+// Cliente Pergamino Av de Mayo en el maestro de fábrica.
+const mayoClientId = 3;
+export function mayoRemittancesByMonth(rows: readonly { clientId: number; createdAt: string; total: number }[]) {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    if (Number(row.clientId) !== mayoClientId) continue;
+    const month = accountDay(row.createdAt).slice(0, 7);
+    totals.set(month, (totals.get(month) ?? 0) + Math.round(Number(row.total) * 100));
+  }
+  return new Map(Array.from(totals, ([month, cents]) => [month, cents / 100] as const));
+}
 export function accountDefaultRange(now = new Date()) {
   const to = accountDay(now.toISOString());
   const [year, month, day] = to.split("-").map(Number);

@@ -11,7 +11,7 @@ import { STOCK_REMOVAL_REASONS, stockRemovalError, stockStatusLabel } from "@/li
 
 import { useEffect, useMemo, useRef, useState, type Dispatch as StateDispatch, type SetStateAction } from "react";
 import Image from "next/image";
-import { accountDay, accountDate, accountDefaultRange, accountMoney, summarizeAccount, customerStatementHtml } from "@/lib/account-summary";
+import { accountDay, accountDate, accountDefaultRange, accountMoney, summarizeAccount, customerStatementHtml, mayoRemittancesByMonth } from "@/lib/account-summary";
 import { PRODUCTION_TEAM } from "@/lib/production-team";
 import {
   AlertTriangle,
@@ -2533,6 +2533,7 @@ function ProfitAndLoss() {
     label: new Date(year, month, 1).toLocaleDateString("es-AR", { month: "short" }).replace(".", "").toUpperCase(),
   }));
   const categories = ["Packaging", "Servicios", "Alquileres", "Sueldos", "Mantenimiento", "Administración", "Logística", "Impuestos", "Otros"];
+  const mayoRemittances = useMemo(() => mayoRemittancesByMonth(dispatchRows), [dispatchRows]);
   const monthly = months.map((month) => {
     const matches = (date: string) => date.slice(0, 7) === month.key;
     const revenue = area === "Fábrica"
@@ -2540,13 +2541,15 @@ function ProfitAndLoss() {
         + adjustments.filter((row) => (row.signedAmount > 0 || row.concept.startsWith("NC-D-")) && matches(row.movementDate)).reduce((sum, row) => sum + Number(row.signedAmount), 0)
       : sales.filter((row) => row.area === area && matches(row.saleDate)).reduce((sum, row) => sum + Number(row.amount), 0);
     const purchaseAllocations = purchaseRows.filter((row) => matches(row.invoiceDate)).flatMap((row) => row.allocations?.length ? row.allocations : [{ kind: "material" as const, category: "Materia prima", center: row.costCenter, description: "Compra de mercadería", gross: Number(row.grossTotal) }]);
-    const merchandise = purchaseAllocations.filter((item) => item.center === area && item.kind === "material").reduce((sum, item) => sum + Number(item.gross), 0);
+    const directPurchases = purchaseAllocations.filter((item) => item.center === area && item.kind === "material").reduce((sum, item) => sum + Number(item.gross), 0);
+    const factoryDeliveries = panel === "owned" ? (mayoRemittances.get(month.key) ?? 0) : 0;
+    const merchandise = directPurchases + factoryDeliveries;
     const monthExpenses = expenses.filter((row) => row.area === area && matches(row.expenseDate));
     const invoiceExpenses = purchaseAllocations.filter((item) => item.center === area && item.kind !== "material");
     const byCategory = Object.fromEntries(categories.map((category) => [category, monthExpenses.filter((row) => row.category === category).reduce((sum, row) => sum + Number(row.amount), 0) + invoiceExpenses.filter((item) => item.category === category).reduce((sum, item) => sum + Number(item.gross), 0)]));
     const operating = Object.values(byCategory).reduce((sum, value) => sum + Number(value), 0);
     const investments = monthExpenses.filter((row) => row.category === "Inversiones").reduce((sum, row) => sum + Number(row.amount), 0) + invoiceExpenses.filter((item) => item.category === "Inversiones").reduce((sum, item) => sum + Number(item.gross), 0);
-    return { ...month, revenue, merchandise, byCategory, operating, investments, result: revenue - merchandise - operating };
+    return { ...month, revenue, merchandise, directPurchases, factoryDeliveries, byCategory, operating, investments, result: revenue - merchandise - operating };
   });
   const yearRevenue = monthly.reduce((sum, row) => sum + row.revenue, 0);
   const yearCosts = monthly.reduce((sum, row) => sum + row.merchandise + row.operating, 0);
@@ -2574,6 +2577,10 @@ function ProfitAndLoss() {
     { label: "VENTAS TOTALES", values: monthly.map((row) => row.revenue), tone: "bg-[#3b2931] text-white", bold: true },
     { label: "% VAR. MES ANTERIOR", values: monthly.map((row, index) => index ? change(row.revenue, monthly[index - 1].revenue) : null), percent: true, tone: "bg-[#f7f0f3] text-[#983f62]" },
     { label: "COSTO DE MERCADERÍA", values: monthly.map((row) => row.merchandise), bold: true },
+    ...(panel === "owned" ? [
+      { label: "REMITOS DE FÁBRICA", values: monthly.map((row) => row.factoryDeliveries), indent: true },
+      { label: "COMPRAS DIRECTAS", values: monthly.map((row) => row.directPurchases), indent: true },
+    ] : []),
     { label: "% SOBRE VENTAS", values: monthly.map((row) => row.revenue ? row.merchandise / row.revenue * 100 : null), percent: true, muted: true },
     ...categories.flatMap((category) => [
       { label: category.toUpperCase(), values: monthly.map((row) => Number(row.byCategory[category])), indent: true },
