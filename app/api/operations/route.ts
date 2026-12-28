@@ -1,5 +1,6 @@
 import { parsePackageWeight, presentationQuantityError } from "@/lib/product-inputs";
 import { stockRemovalError } from "@/lib/stock-removal";
+import { productionPages } from "@/lib/production-pages";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
 
@@ -287,7 +288,10 @@ export async function GET() {
     const { profile, supabase } = await context();
     const productionSelect = "*, products(code,name,family,presentation,container), responsible:profiles!production_units_responsible_id_fkey(display_name), dispatch_items(id,returned_at,dispatches(remittance_number,clients(name)))";
     const [unitsResult, dispatchResult, customerPaymentsResult, adjustmentsResult, expensesResult, salesResult, purchasesResult, staffResult, materialsResult, suppliersResult, supplierPaymentsResult, supplierAdjustmentsResult, recipesResult, productsResult, clientsResult, productFamiliesResult] = await Promise.all([
-      supabase.from("production_units").select(productionSelect).order("id", { ascending: false }).limit(5000),
+      productionPages((before) => {
+        const page = supabase.from("production_units").select(productionSelect).order("id", { ascending: false }).limit(1000);
+        return before === undefined ? page : page.lt("id", before);
+      }),
       supabase.from("dispatches").select("*, clients(name), dispatch_items(*, customer_returns(id,amount,reason,comment,received_by,created_at), production_units(unique_code,weight_kg,units,products(code,name,family,presentation,container)))").order("id", { ascending: false }).limit(5000),
       supabase.from("customer_payments").select("*, clients(name)").order("id", { ascending: false }).limit(500),
       supabase.from("customer_account_adjustments").select("*, clients(name)").order("id", { ascending: false }).limit(500),
