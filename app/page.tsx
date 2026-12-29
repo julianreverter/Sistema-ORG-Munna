@@ -4,6 +4,7 @@ import { salesByBranch } from "@/lib/branch-sales";
 import { currentVatPeriod, vatPeriods, vatPeriodLabel, purchaseVatForPeriod } from "@/lib/purchase-vat";
 import { BranchSalesAnnual } from "@/components/branch-sales-annual";
 import { IssuedChecks } from "@/components/issued-checks";
+import { MayoCashSafe } from "@/components/mayo-cash-safe";
 import { Reports } from "@/components/production-reports";
 import { Orders } from "@/components/orders";
 import { ClientOrdering } from "@/components/client-ordering";
@@ -113,6 +114,7 @@ import {
 type View =
   | "pedidos"
   | "cheques"
+  | "caja-mayo"
   | "inicio"
   | "produccion"
   | "stock"
@@ -292,6 +294,7 @@ const menu = [
 ] as const;
 const adminMenu = [
   ["cheques", "Cheques emitidos", WalletCards],
+  ["caja-mayo", "CAJA Av. de Mayo", WalletCards],
   ["resultados", "Estado de resultados", WalletCards],
   ["costos", "Costos y formulas", Calculator],
   ["productos", "Productos", ShoppingBag],
@@ -3875,6 +3878,7 @@ export default function Home() {
   const titles: Record<View, string> = {
     pedidos: "Pedidos y producción",
     cheques: "Cheques emitidos",
+    "caja-mayo": "CAJA Av. de Mayo",
     inicio: "Panel general",
     produccion: "Producción",
     stock: "Stock de fábrica",
@@ -3978,6 +3982,7 @@ export default function Home() {
           {view === "costos" && <Costs />}{" "}
           {view === "resultados" && <ProfitAndLoss />}{" "}
           {view === "cheques" && currentUser?.role === "administracion" && <IssuedChecks />}
+          {view === "caja-mayo" && currentUser?.role === "administracion" && <MayoCashSafe />}
           {view === "nueva-compra" && <Costs initialPurchaseOpen />}{" "}
           {view === "remitos" && <Remittances productionRows={productionHistory} canReturn={currentUser?.role === "administracion"} onReturned={async () => {
             const response = await fetch("/api/operations");
