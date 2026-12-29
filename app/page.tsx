@@ -1,6 +1,7 @@
 "use client";
 
 import { salesByBranch } from "@/lib/branch-sales";
+import { BranchSalesAnnual } from "@/components/branch-sales-annual";
 import { IssuedChecks } from "@/components/issued-checks";
 import { Reports } from "@/components/production-reports";
 import { Orders } from "@/components/orders";
@@ -2569,8 +2570,8 @@ function ProfitAndLoss() {
     </nav>
     {error && <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
     {!loaded ? (!error && <p className="text-sm text-muted-foreground">Cargando resultados…</p>) : panel === "retail" ? (
-      <section className="space-y-4 rounded-3xl border bg-white p-5">
-        <div className="flex flex-wrap gap-4">
+      <div className="space-y-5"><BranchSalesAnnual sales={sales} year={year} onYearChange={setYear} today={today} /><section className="space-y-4 rounded-3xl border bg-white p-5">
+        <div><h3 className="text-xl font-black">Detalle por período</h3><p className="text-sm text-muted-foreground">Elegí fechas para consultar las ventas diarias de cada sucursal.</p></div><div className="flex flex-wrap gap-4">
           <label>Desde<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <label>Hasta<Input type="date" value={through} onChange={(e) => setThrough(e.target.value)} /></label>
         </div>
@@ -2591,7 +2592,7 @@ function ProfitAndLoss() {
             ))}
           </div>
         )}
-      </section>
+      </section></div>
     ) : <>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[["Ventas del año", yearRevenue, `${area} · ${year}`],["Costos del año", yearCosts, "Mercadería + gastos operativos"],[`Ventas ${latestWithData.label}`, latestWithData.revenue, currentChange === null ? "Sin mes anterior comparable" : `${currentChange >= 0 ? "+" : ""}${currentChange.toFixed(1)}% vs. ${previous?.label}`],["Resultado del año", yearResult, yearRevenue ? `Margen ${(yearResult / yearRevenue * 100).toFixed(1)}%` : "Sin ventas cargadas"]].map(([label,value,note], index) => <div key={String(label)} className={`rounded-3xl p-5 shadow-sm ${index === 3 ? (Number(value) >= 0 ? "bg-emerald-700 text-white" : "bg-rose-700 text-white") : "border bg-white"}`}><p className={`text-sm font-bold ${index === 3 ? "text-white/70" : "text-muted-foreground"}`}>{label}</p><p className="mt-2 text-3xl font-black">{money(Number(value))}</p><p className={`mt-2 text-xs ${index === 3 ? "text-white/70" : "text-muted-foreground"}`}>{note}</p></div>)}</div>
     <div className="overflow-hidden rounded-3xl border bg-white shadow-sm"><div className="flex flex-col gap-2 border-b p-5 sm:flex-row sm:items-end sm:justify-between"><div><h3 className="text-xl font-black">RTO económico · {area}</h3><p className="text-sm text-muted-foreground">Mes contra mes · importes en pesos · desplazá la tabla para ver todo el año.</p></div><Badge variant="outline">Enero — Diciembre {year}</Badge></div><div className="overflow-x-auto"><table className="w-full min-w-[1450px] border-collapse text-sm"><thead><tr className="bg-[#eadde3]"><th className="sticky left-0 z-20 min-w-64 border-b border-r bg-[#eadde3] px-4 py-3 text-left font-black">CONCEPTO</th>{months.map((month) => <th key={month.key} className="min-w-24 border-b px-3 py-3 text-right font-black">{month.label}</th>)}</tr></thead><tbody>{rows.map((row) => <tr key={row.label} className={row.tone ?? "hover:bg-slate-50"}><td className={`sticky left-0 z-10 border-b border-r px-4 py-2.5 ${row.tone ?? "bg-white"} ${row.bold ? "font-black" : "font-medium"} ${row.indent ? "pl-8" : ""}`}>{row.label}</td>{row.values.map((value, index) => <td key={months[index].key} className={`border-b px-3 py-2.5 text-right tabular-nums ${row.bold ? "font-black" : ""} ${row.muted ? "text-xs text-muted-foreground" : ""}`}>{value === null || Number.isNaN(value) ? "—" : row.percent ? `${Number(value).toFixed(1)}%` : money(Number(value))}</td>)}</tr>)}</tbody></table></div></div>
