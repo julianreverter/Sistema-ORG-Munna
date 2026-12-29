@@ -300,7 +300,10 @@ export async function GET() {
         const page = supabase.from("local_sales").select("*").order("id", { ascending: false }).limit(1000);
         return before === undefined ? page : page.lt("id", before);
       }, "ventas por sucursal"),
-      supabase.from("purchases").select("*, suppliers(name), purchase_items(id,quantity,net_package_price,vat_rate,vat_amount,line_total,final_cost_per_unit,purchased_product_id,purchased_products(master_name,supplier_description))").order("id", { ascending: false }).limit(5000),
+      productionPages((before) => {
+        const page = supabase.from("purchases").select("*, suppliers(name), purchase_items(id,quantity,net_package_price,vat_rate,vat_amount,line_total,final_cost_per_unit,purchased_product_id,purchased_products(master_name,supplier_description))").order("id", { ascending: false }).limit(1000);
+        return before === undefined ? page : page.lt("id", before);
+      }, "comprobantes"),
       supabase.from("profiles").select("*").order("display_name"),
       supabase.from("purchased_products").select("*, suppliers(id,name)").eq("active", true).order("master_name"),
       supabase.from("suppliers").select("id,name,tax_mode,category,active").eq("active", true).neq("name", "Catálogo interno").order("name"),
